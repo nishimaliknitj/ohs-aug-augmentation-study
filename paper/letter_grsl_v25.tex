@@ -1,0 +1,282 @@
+\documentclass[lettersize,journal]{IEEEtran}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+\definecolor{cdata}{HTML}{3B6EA5}\definecolor{caug}{HTML}{D9822B}\definecolor{ctrain}{HTML}{3D8B4F}\definecolor{ceval}{HTML}{7B4FA0}\definecolor{caud}{HTML}{666666}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\usepackage{cite}
+\usepackage{textcomp}
+\usepackage[hidelinks]{hyperref}
+\hyphenation{hyper-spec-tral}
+
+\begin{document}
+
+\title{Does the Augmentation Family Matter? Masked-Reconstruction Pretraining on Unlabeled Hyperspectral Satellite Imagery}
+
+% AUTHORS: names, affiliations and funding are to be added.
+\author{Nishi Madaan, Renu Dhir, and Nonita Sharma%
+\thanks{Manuscript received XX XX, 2026. (Corresponding author: Nishi Madaan.)}%
+\thanks{The authors are with the Department of XXX, Institution, City, Country (e-mail: xxx@xxx).}}
+
+\markboth{IEEE GEOSCIENCE AND REMOTE SENSING LETTERS}{Nishi Madaan \MakeLowercase{\textit{et al.}}: Does the Augmentation Family Matter?}
+
+\maketitle
+
+\begin{abstract}
+Self-supervised pretraining on unlabeled hyperspectral imagery often relies on data augmentation, but how each augmentation family changes the data, and what it adds downstream, is rarely measured together. We use five families (spatial, spectral, noise, mixing and their combination) as the only varied factor in masked-reconstruction pretraining of a 7.7\,M-parameter U-Net on 7{,}001 patches from the 20 training scenes of 25 unlabeled Orbita Hyperspectral (OHS) scenes, split by acquisition. The networks are fine-tuned for segmentation on WHU-OHS (24 classes) with 10\% and 1\% of the labels, and each family is also described by five fidelity measures. Pretraining raised test mIoU over random initialization by 4.2 points at 10\% labels (33.0 vs.\ 28.8; one pretraining run, three fine-tuning seeds) in every seed. With one pretraining run per family, mean differences between families were at most 0.6 points, within the standard deviation across fine-tuning seeds (2.6 points). Repeating pretraining with three seeds for three families, mixing (one of the two families with the largest distribution shift) was lowest in all three matched seeds at 10\% labels (1.0 point below original-only pretraining on average; 95\% interval $-2.5$ to $+0.4$), whereas spectral dropout did not differ from it consistently; at 1\% labels no family differed consistently from original-only pretraining. An audit of 150 sampled test tiles found that 31 (21\%) cover ground that also appears in the unlabeled scenes, 10 of them in scenes used for pretraining; removing those scenes from pretraining changed test mIoU by $-0.25$ (10\% labels) and $+0.03$ points (1\%).
+\end{abstract}
+
+\begin{IEEEkeywords}
+Data augmentation, hyperspectral imagery, masked image modeling, Orbita Hyperspectral (OHS), self-supervised pretraining, semantic segmentation.
+\end{IEEEkeywords}
+
+\section{Introduction}
+\IEEEPARstart{L}{arge} archives of unlabeled hyperspectral satellite images are growing faster than labeled benchmarks, and self-supervised pretraining on them has become the usual route to foundation models for hyperspectral data~\cite{hong2024spectralgpt,wang2025hypersigma,braham2025spectralearth} and to masked-modeling classifiers~\cite{tu2024s2hm2}. Masked reconstruction~\cite{he2022mae} is attractive because it needs no pair construction (unlike contrastive pretraining~\cite{chen2020simclr}), yet the data fed to it are frequently augmented, and the choice of augmentation is usually made without evidence about what it does to the spectra or to the downstream result.
+
+Earlier work on augmentation for hyperspectral data is largely supervised and based on a few small scenes~\cite{nalepa2019hsda,nalepa2020ttda}; mixing-based operators include mixup~\cite{zhang2018mixup} and CutMix~\cite{yun2019cutmix}. Studies inside self-supervised learning vary the augmentation in contrastive settings: Li \textit{et al.}\ compare band erasure, gradient masking and occlusion~\cite{li2023updatt}, Ou \textit{et al.}\ pretrain with Gaussian noise only~\cite{ou2022cdscl}, and Ait Ali Braham \textit{et al.}\ analyse pairwise combinations of nine operators on one scene with five labels per class~\cite{braham2024pairmining}, which is the closest study to ours (Table~\ref{tab:prior}); it uses contrastive pretraining, operator pairs, a target-scene corpus and no fidelity measures. For multispectral data, Burgert and Demir score how consistent channel augmentations are with the data~\cite{burgert2024consistency} and Burgert \textit{et al.}\ include data augmentations in a systematic study of contrastive pretraining~\cite{burgert2026rank}. In the literature we read, we found no study in which the augmentation family is the only varied factor in masked-reconstruction pretraining on a large unlabeled satellite corpus, evaluated on a segmentation benchmark with several seeds and reported together with measures of how the augmentation changes the data. This statement rests on the papers we could read and is not an exhaustive search.
+
+\begin{table*}[!t]
+\caption{Closest prior studies and this letter. ``Fidelity'' means a quantitative measure of how the augmentation changes the data.}
+\label{tab:prior}
+\centering\footnotesize
+\begin{tabular}{@{}P{2.6cm}P{2.7cm}P{2.5cm}P{3.0cm}P{1.8cm}P{2.6cm}@{}}
+\toprule
+Study & Data & Learning & Augmentation analysis & Fidelity & Downstream task\\
+\midrule
+Nalepa \textit{et al.}~\cite{nalepa2019hsda,nalepa2020ttda} & Salinas, Indian Pines, Pavia U & Supervised CNN & Noise, GAN, PCA, flip, rotation & None & Classification, segmentation\\
+Li \textit{et al.}~\cite{li2023updatt} & Three small scenes & BYOL & Band erasure, gradient mask, occlusion & None & SVM classification\\
+Ou \textit{et al.}~\cite{ou2022cdscl} & Four small bi-temporal scenes & Contrastive, same scene & Gaussian noise only & None & Change detection\\
+Ait Ali Braham \textit{et al.}~\cite{braham2024pairmining} & Four scenes, pretraining on the target scene & Barlow Twins & Nine operators, pairwise (Pavia U) & None & 5-shot pixel classification\\
+Burgert and Demir~\cite{burgert2024consistency} & Sentinel-2 time series & Supervised ResNet18 & Eight channel operators & Consistency score & Multi-label classification\\
+\textbf{This letter} & 25 OHS scenes (hyperspectral) & Masked reconstruction (U-Net) & Five families, one at a time & Five measures & WHU-OHS segmentation, 10\% and 1\% labels, 3 fine-tuning seeds\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+In this letter, we (i) apply five existing augmentation families one at a time to the 20 training scenes of 25 unlabeled OHS scenes and quantify each with five fidelity measures (Section~\ref{sec:fid}); (ii) pretrain a U-Net by masked reconstruction on each family, fine-tune on WHU-OHS~\cite{li2022whuohs} with 10\% and 1\% of the labels, and report paired differences over three seeds, repeating the pretraining for three families (Section~\ref{sec:res}); and (iii) audit the overlap between the unlabeled scenes and the test tiles (Section~\ref{sec:overlap}).
+
+\section{Data and Method}
+
+\begin{figure*}[!t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize, >=Stealth,
+  box/.style={draw, rounded corners=1.5pt, align=center, inner sep=2.5pt, minimum height=11mm, text width=31mm},
+  arr/.style={->, thick, draw=black!70},
+  data/.style={box, draw=cdata, fill=cdata!14, line width=0.8pt},
+  aug/.style={box, draw=caug, fill=caug!16, line width=0.8pt},
+  train/.style={box, draw=ctrain, fill=ctrain!15, line width=0.8pt},
+  evalb/.style={box, draw=ceval, fill=ceval!14, line width=0.8pt},
+  audb/.style={box, draw=caud, fill=black!6, line width=0.8pt, dashed}]
+\def\dx{36mm}\def\dy{-21mm}
+\node[data] (scenes) at (0,0) {25 OHS scenes\\ $5056{\times}5056$, 32 bands};
+\node[data] (patch) at (\dx,0) {Patches $256{\times}256$\\ $\geq$95\% valid: 8{,}749};
+\node[data] (split) at (2*\dx,0) {Split by acquisition\\ 7{,}001 train, 1{,}748 val};
+\node[aug] (fam) at (3*\dx,0) {Five families, one per run (spatial, spectral, noise, mixing, combined)};
+\node[aug] (fid) at (4*\dx,0) {Fidelity, 500 patches\\ SAM, $\Delta\mu$, $\Delta C$, $W$, Div};
+\node[audb] (aud) at (0,\dy) {Overlap audit\\ 150 test tiles vs.\ 25 scenes};
+\node[evalb] (diff) at (\dx,\dy) {Paired mIoU differences, same seed};
+\node[train] (ft) at (2*\dx,\dy) {Fine-tune on WHU-OHS\\ 10\%/1\% labels\\ seeds 0--2};
+\node[train] (ssl) at (3*\dx,\dy) {Masked-block pretraining\\ U-Net, 150 epochs};
+\draw[arr] (scenes)--(patch); \draw[arr] (patch)--(split); \draw[arr] (split)--(fam); \draw[arr] (fam)--(fid);
+\draw[arr] (fam)--(ssl); \draw[arr] (ssl)--(ft); \draw[arr] (ft)--(diff);
+\node[font=\scriptsize, anchor=west, text=cdata] at (3.55*\dx,\dy+3.5mm) {\textbf{\textbullet}\,data};
+\node[font=\scriptsize, anchor=west, text=caug] at (3.55*\dx,\dy+0mm) {\textbf{\textbullet}\,augmentation};
+\node[font=\scriptsize, anchor=west, text=ctrain] at (3.55*\dx,\dy-3.5mm) {\textbf{\textbullet}\,training};
+\node[font=\scriptsize, anchor=west, text=ceval] at (3.55*\dx,\dy-7mm) {\textbf{\textbullet}\,evaluation};
+\draw[arr, dash pattern=on 2pt off 1.5pt] (scenes)--(aud); \draw[arr, dash pattern=on 1.2pt off 1pt] (aud)--(diff);
+\end{tikzpicture}
+\caption{Workflow. The 25 unlabeled scenes are patched and split by acquisition. Each of five families is quantified (fidelity) and used for one masked-reconstruction pretraining run; the network is fine-tuned on a labeled WHU-OHS subset (selected by the seed) and scored by test mIoU, with differences computed within a seed. The overlap audit (dashed) relates the unlabeled scenes to the test tiles.}
+\label{fig:workflow}
+\end{figure*}
+\subsection{Data}
+The unlabeled data are 25 scenes of the Orbita Hyperspectral (OHS) sensor, released openly under CC BY 4.0~\cite{he2021ohsdata} ($5056\times5056$ pixels, 32 bands, 466--940\,nm, 10\,m). Each scene is cut into non-overlapping $256\times256$ patches (361 per scene); patches with fewer than 95\% valid pixels (a screening criterion: non-zero in all of bands 1, 17 and 32) are dropped, leaving 8{,}749 patches. Scenes of one acquisition are kept together and split into 20 training and 5 validation scenes (7{,}001 and 1{,}748 patches), so that neighbouring strips of one flight cannot appear on both sides~\cite{feng2023leakage}. Augmented patches are generated from training scenes only. The labeled data are WHU-OHS~\cite{li2022whuohs} (same sensor, $512\times512$ tiles, 24 classes; 4{,}821 training, 513 validation and 2{,}459 test images). Fine-tuning uses 10\% (482 images) or 1\% (about 48 images) of the training images; the seed selects which images, and all arms of one seed use the same ones.
+
+\subsection{Augmentation families}
+Five families are applied, each with probability 0.5 per sample, which applies to the single family of the run (Table~\ref{tab:fam}). A pretraining run uses exactly one family, so no run mixes families. Augmentation is applied on the fly to all 7{,}001 training patches, with the operator code that wrote the saved 500-patch fidelity sample; a dropped band with no kept band on one side copies the nearest kept band. See Figs.~\ref{fig:workflow} and~\ref{fig:examples}.
+
+\begin{table}[!t]
+\caption{Augmentation families.}
+\label{tab:fam}
+\centering\footnotesize
+\begin{tabular}{@{}l P{6.3cm}@{}}
+\toprule
+Family & Operators and parameters\\
+\midrule
+Spatial & rotation by $k\times90^\circ$, flip, random crop of 0.7--1.0 of the side, resized to $256\times256$\\
+Spectral & band dropout with rate 0.1--0.3 (dropped bands interpolated from the nearest kept bands), spectral shift of up to one band\\
+Noise & per-band Gaussian noise, standard deviation 0.01--0.05 of the band standard deviation\\
+Mixing & CutMix~\cite{yun2019cutmix}: a box covering 0.2--0.5 of the patch pasted from another training patch\\
+Combined & spatial, then spectral, then mixing\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Formal definition of the operators}\label{sec:formal}
+A patch is $x\in\mathbb{R}^{B\times H\times W}$ with $B=32$ bands and $H=W=256$; $x_b$ is band $b$ and $\mathrm{U}(a,c)$ the uniform distribution. Each operator draws its parameters from $\mathrm{U}$; in pretraining a sample is augmented with probability $0.5$ by the family of the run.
+
+\emph{Spectral.} Draw $p\sim\mathrm{U}(0.1,0.3)$, a shift $d\in\{-1,0,1\}$ and a keep-mask $m_b\sim\mathrm{Bernoulli}(1-p)$. With $y_b=x_{\min(\max(b+d,0),B-1)}$,
+\begin{equation}
+\tilde x_b=\begin{cases}y_b, & m_b=1\\[2pt] w_b\,y_{l(b)}+(1-w_b)\,y_{h(b)}, & m_b=0\end{cases}
+\end{equation}
+where $l(b)$ and $h(b)$ are the nearest kept bands below and above $b$, $w_b=\frac{h(b)-b}{h(b)-l(b)}$ (if only one exists, its band is copied).
+
+\emph{Noise.} With $\lambda\sim\mathrm{U}(0.01,0.05)$ and $\sigma_b$ the standard deviation of band $b$ over the training patches, $\tilde x_b=x_b+\varepsilon_b$, $\varepsilon_b\sim\mathcal{N}(0,\lambda^2\sigma_b^2)$ on valid pixels (clipped to the sensor range; no-data pixels are left unchanged).
+
+\emph{Mixing (CutMix).} With $x'$ a donor patch (a random training patch; in the saved sample one of another scene if found in 30 draws) and a box $\Omega$ covering a fraction $r\sim\mathrm{U}(0.2,0.5)$ of the patch (aspect ratio $\mathrm{U}(0.5,2)$),
+\begin{equation}
+\tilde x=(1-\mathbf{1}_\Omega)\odot x+\mathbf{1}_\Omega\odot x' .
+\end{equation}
+
+\emph{Spatial.} $\tilde x=\mathcal{C}_s\!\left(R_k F_f\,x\right)$, with rotation $R_k$ by $k\times90^\circ$, flip $F_f$, $f\in\{0,1\}$, and, with probability $0.5$ within the operator, a random square crop of side $s\sim\mathrm{U}(0.7,1.0)$ of the patch, resized bilinearly to $256\times256$ ($\mathcal{C}_s$). \emph{Combined:} $\tilde x=\mathrm{Mix}(\mathrm{Spec}(\mathrm{Spat}(x)),x')$.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.55\textwidth]{fig_aug_letter.png}
+\caption{Two source patches (rows; true-colour preview of 32 bands) and their versions under each family. Spatial crops are resized and look softer. Mixing and combined paste a box from another patch; in the second row it is very dark, since donors are not filtered for shadow, water or saturation.}
+\label{fig:examples}
+\end{figure*}
+
+\subsection{Fidelity measures}\label{sec:fid}
+For each family, on 500 randomly drawn training patches, we compute the mean spectral angle~\cite{kruse1993sam}
+\begin{equation}
+\mathrm{SAM}=\mathbb{E}_p\!\left[\arccos\frac{\langle x_p,\tilde x_p\rangle}{\|x_p\|\,\|\tilde x_p\|}\right]
+\end{equation}
+between each pixel spectrum $x_p$ of the source patch and the spectrum $\tilde x_p$ at the same position in the augmented patch (geometric operators thus include pixel displacement, so the SAM of the spatial family is not comparable with the others as spectral fidelity; unchanged pixels count $0^\circ$); the mean relative change of the band means, $\Delta\mu=\frac1B\sum_b|\tilde\mu_b-\mu_b|/\mu_b$ over bands with positive source mean; the mean absolute difference of the $32\times32$ band-correlation matrices, $\Delta C=\frac1{B^2}\sum_{i,j}|\tilde C_{ij}-C_{ij}|$ over all pixels of the patch (constant bands have correlation 0); the Wasserstein distance~\cite{villani2009ot} $W=\frac1K\sum_{k=1}^{K}W_1(z_k,\tilde z_k)$ between the scores $z_k$ of the 500 source patches and $\tilde z_k$ of their augmented versions on $K=8$ principal components (one score per patch), fitted once on the original patches and fixed for all families; and $\mathrm{Div}=(\tilde d-d)/d$, the relative change of the mean pairwise Euclidean distance $d$ between the 8 principal-component scores of standardized patch embeddings (band means and standard deviations), so it measures dispersion of patch statistics, not of learned features.
+
+\subsection{Pretraining and fine-tuning}
+A U-Net~\cite{ronneberger2015unet} with 7.7\,M parameters (four levels of 64, 128, 256 and 512 channels; two $3{\times}3$ convolutions with batch normalization and ReLU per block; max-pooling, $2{\times}2$ transposed convolutions and skip concatenation; a $1{\times}1$ head with 32 outputs for pretraining and 24 for segmentation, newly initialized in every run; all networks use default PyTorch initialization, so random initialization differs only by not loading the weights) reconstructs $128\times128$ crops of which 75\% are masked in $16\times16$ blocks; with block mask $M$ and validity mask $V$ (a loss criterion, distinct from the screening above; recomputed after augmentation: valid if any band is non-zero) the loss (squared error averaged over the $B=32$ bands; denominator floored at 1) is
+\begin{equation}
+\mathcal{L}=\frac{\sum_{p}M_pV_p\,\frac1B\sum_b(\hat x_{b,p}-x_{b,p})^2}{\sum_p M_pV_p}.
+\end{equation}
+ Runs last 150 epochs (batch 64, AdamW~\cite{loshchilov2019adamw}, learning rate $10^{-3}$, one-cycle schedule~\cite{smith2019onecycle}, bfloat16). All weights except the head are copied into the segmentation network and every layer is trained. The network is then fine-tuned with pixel-wise cross-entropy for 150 epochs (batch 16, $256\times256$ crops with flips and rotations, AdamW, learning rate $10^{-3}$). The last epoch is scored in every configuration; no validation set selects a model. The metric is the mean IoU over the classes present in the test images (all 24), $\mathrm{mIoU}=\frac1{|\mathcal{C}|}\sum_{c\in\mathcal{C}}\frac{\mathrm{TP}_c}{\mathrm{TP}_c+\mathrm{FP}_c+\mathrm{FN}_c}$. Random initialization is the reference. Seeds 0, 1, 2 select the labeled subset; differences between families are computed within a seed (paired): $\delta_s^{f}=\mathrm{mIoU}_s^{f}-\mathrm{mIoU}_s^{\mathrm{orig}}$, reported as the mean $\bar\delta^{f}$ over the three seeds with a 95\% confidence interval $\bar\delta^{f}\pm t_{0.975,2}\,s_\delta/\sqrt3$. With three seeds these intervals are wide; they describe the data and are not used to claim equivalence. Pretraining was run once per family with seed 0, and additionally with seeds 1 and 2 for original-only, spectral and mixing pretraining; in this repeated design, fine-tuning seed $s$ follows pretraining seed $s$.
+
+\section{Results}\label{sec:res}
+\subsection{Fidelity of the families}
+Noise changes the spectra little (SAM $1.2^\circ$) and spectral dropout by $6.0^\circ$ (all 7{,}001 training patches give $6.02^\circ$ and $6.05^\circ$ for two seeds). Spatial operators reach $9.4^\circ$ because pixels move, not because spectra are distorted. Mixing changes 34.5\% of the pixels, by $22.2^\circ$ on average where it acts ($7.6^\circ$ over all pixels); it shifts the band means by 24\% and, together with the combined family, the distribution most ($W=1.27$ for both), and these two are the only families with a clear gain in dispersion (Table~\ref{tab:fid}). SAM is blind to magnitude and is read with $\Delta\mu$. Five further spectral operators (lower block) span a wider range (SAM 6.2--42.6$^\circ$).
+
+\begin{table}[!t]
+\caption{Fidelity of each family (500 training patches; SAM at the same pixel position). Lower block: five further spectral operators, not pretrained: swap of 1--5 band pairs, reversed band order, zero-filled erasure (rate 0.1--0.3), mixup with a band-permuted copy (weight 0.6--1.0), band shift of 2--4.}
+\label{tab:fid}
+\centering\footnotesize
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Family & SAM ($^\circ$) & $\Delta\mu$ (\%) & $\Delta C$ & $W$ & Div (\%)\\
+\midrule
+Spatial & 9.35 & 1.0 & 0.0006 & 0.059 & $-0.03$\\
+Spectral & 6.01 & 6.2 & 0.0023 & 0.098 & $-0.16$\\
+Noise & 1.17 & 0.0 & 0.0005 & 0.013 & $-0.28$\\
+Mixing & 7.58 & 24.1 & 0.0094 & 1.269 & $+4.25$\\
+Combined & 15.09 & 27.1 & 0.0098 & 1.272 & $+4.53$\\
+\midrule
+\multicolumn{6}{@{}l}{\emph{Operators not used in pretraining}}\\
+Band swap & 12.21 & 11.6 & 0.0067 & 0.391 & $-0.13$\\
+Band flip & 42.58 & 105.6 & 0.0061 & 3.324 & $+42.87$\\
+Band erasure (zero) & 26.80 & 24.7 & 0.0130 & 0.693 & $-2.74$\\
+Band mixup & 6.17 & 12.8 & 0.0052 & 0.310 & $-2.63$\\
+Band shift (2--4) & 12.66 & 18.1 & 0.0064 & 0.394 & $+2.34$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Downstream segmentation}
+Table~\ref{tab:miou} gives test mIoU for pretraining seed 0 and three fine-tuning seeds. Every pretrained network is above random initialization in every seed: original-only pretraining gains 4.15 points on average at 10\% labels and 1.52 points at 1\%. The differences between families are small. At 10\% labels they lie between $-0.45$ and $+0.58$ points against original-only pretraining, while the seed standard deviation of that network is 2.6 points; only spectral is above it in all three seeds ($+0.40$, $+0.75$, $+0.60$; on the validation set it is level, $+0.05$), and we treat this as an indication rather than a result. At 1\% labels the mean differences are between $-0.44$ and $+0.31$ points against a seed standard deviation of about 2.3 points, and absolute mIoU is low (8--10\%). The 1\% subsets contain 22, 22 and 21 of the 24 classes (absent classes score 0), so the 1\% comparison is highly data-limited, reflects a few frequent classes and says nothing about rare-class segmentation.
+
+\begin{table}[!t]
+\caption{Test mIoU (\%) after fine-tuning, pretraining seed 0, mean $\pm$ standard deviation over three fine-tuning seeds. $\Delta$: mean paired difference to original-only pretraining.}
+\label{tab:miou}
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & \multicolumn{2}{c}{10\% labels} & \multicolumn{2}{c}{1\% labels}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Pretraining & mIoU & $\Delta$ & mIoU & $\Delta$\\
+\midrule
+Random init. & $28.8\pm1.8$ & $-4.15$ & $8.4\pm2.2$ & $-1.52$\\
+Original only & $33.0\pm2.6$ & -- & $9.9\pm2.3$ & --\\
+Spatial & $33.2\pm1.7$ & $+0.25$ & $9.7\pm2.3$ & $-0.16$\\
+Spectral & $33.6\pm2.6$ & $+0.58$ & $9.8\pm2.3$ & $-0.12$\\
+Noise & $32.7\pm0.5$ & $-0.28$ & $10.2\pm2.4$ & $+0.31$\\
+Mixing & $33.1\pm1.2$ & $+0.14$ & $9.4\pm2.2$ & $-0.44$\\
+Combined & $32.5\pm2.3$ & $-0.45$ & $10.0\pm2.6$ & $+0.07$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Repeating the pretraining}
+Because Table~\ref{tab:miou} rests on one pretraining run per family, we repeated pretraining with seeds 1 and 2 for original-only, spectral and mixing pretraining (Table~\ref{tab:rep}, Fig.~\ref{fig:results}). The matched seed configurations, which set both the pretraining run and the labeled subset, differ more than the families: the mean over the three families is 34.9\%, 32.6\% and 30.9\% for seeds 0, 1 and 2, a spread of about 4 points that exceeds every family difference; the two sources cannot be separated here. Within a seed, original-only pretraining is above random initialization by $+4.29$ points on average (95\% interval $[+1.82,+6.76]$). Spectral pretraining differs from original-only pretraining by $+0.40$, $+0.14$ and $-0.34$ points (mean $+0.07$, interval $[-0.85,+0.98]$). Mixing is below original-only pretraining in all three seeds ($-1.68$, $-0.81$, $-0.59$; mean $-1.03$, interval $[-2.48,+0.42]$) but on the validation set the sign changes ($-1.94$, $-0.46$, $+0.05$), so we report this as consistent but small, not established. At 1\% labels (Table~\ref{tab:rep}, lower block) original-only pretraining is above random initialization in every seed (mean $+1.59$, interval $[+1.03,+2.14]$), while family differences are small and change sign (spectral $-0.33$, interval $[-1.54,+0.88]$; mixing $-0.44$, interval $[-1.75,+0.86]$), so mixing is not below original-only pretraining in all seeds at 1\% as it is at 10\%.
+
+\begin{table}[!t]
+\caption{Test mIoU (\%), pretraining seed = fine-tuning seed. $\Delta$: difference to original-only pretraining in the same seed. Random init.: no pretraining.}
+\label{tab:rep}
+\centering\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Pretraining & seed 0 & seed 1 & seed 2 & mean $\pm$ s.d.\\
+\midrule
+\multicolumn{5}{@{}l}{\emph{10\% labels}}\\
+Random init. & 30.07 & 29.62 & 26.83 & $28.84\pm1.76$\\
+Original only & 35.29 & 32.87 & 31.23 & $33.13\pm2.04$\\
+Spectral & 35.69 & 33.01 & 30.89 & $33.20\pm2.41$\\
+\quad $\Delta$ & $+0.40$ & $+0.14$ & $-0.34$ & $+0.07\pm0.38$\\
+Mixing & 33.61 & 32.06 & 30.64 & $32.10\pm1.49$\\
+\quad $\Delta$ & $-1.68$ & $-0.81$ & $-0.59$ & $-1.03\pm0.58$\\
+\midrule
+\multicolumn{5}{@{}l}{\emph{1\% labels}}\\
+Random init. & 5.88 & 9.52 & 9.67 & $8.36\pm2.15$\\
+Original only & 7.21 & 11.26 & 11.36 & $9.94\pm2.37$\\
+Spectral & 7.07 & 11.30 & 10.47 & $9.61\pm2.24$\\
+Mixing & 6.89 & 11.27 & 10.34 & $9.50\pm2.31$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.62\textwidth]{fig_results.pdf}
+\caption{Test mIoU on WHU-OHS with 10\% labels. (a) Pretraining seed 0: markers are the three fine-tuning seeds (grey lines join one seed, i.e.\ one labeled subset), blue bars their mean. (b) Original-only, spectral and mixing pretraining repeated with seeds 0--2 (pretraining seed = fine-tuning seed).}
+\label{fig:results}
+\end{figure*}
+
+\subsection{Object size and boundary distance}
+Scoring the 10\%-label networks by the distance of a pixel to the nearest ground-truth boundary and by the size of its ground-truth region (pixel accuracy: share of labeled test pixels correctly classified in a bin; distance bins $\le2$, 3--8 and $>8$ pixels; four region-size bins from below 100 to at least 10{,}000 pixels; all bins fixed beforehand; one seed for spatial, noise and combined) shows no family-specific pattern: spectral pretraining changes pixel accuracy by at most $\pm0.004$ in any bin, mixing is lower by 0.002 to 0.006 in all bins, not more so near borders, and the per-class IoU difference is unrelated to class size ($|\rho|\le0.31$, 24 classes). Exploratory.
+
+\subsection{Overlap between the unlabeled scenes and the test tiles}\label{sec:overlap}
+The OHS scenes and WHU-OHS come from the same sensor, so we checked whether the benchmark's test tiles lie in the unlabeled scenes. For 150 sampled, sufficiently textured test tiles we searched normalized cross-correlation maxima over all 25 scenes (rotations $\pm15^\circ$), then confirmed each candidate with other bands under fixed thresholds on peak height, margin over the second peak and position change. Of 33 candidates, 31 (21\% of the sample) were confirmed in nine scenes: 10 tiles lie in four scenes of the pretraining split and 21 in five validation scenes, which are not used for pretraining. The clipped rotation range makes 21\% a lower bound. No test labels are used in pretraining, but this is a limited transductive exposure: about 7\% of the sampled test tiles (10 of 150) lie on ground that the pretraining saw. The exposure is the same for all arms. We repeated original-only pretraining without the four matched scenes (three seeds) and, as controls, without four random scenes with no match (two draws). Removing the matched scenes changed the mean test mIoU by $-0.25$ points at 10\% labels and $+0.03$ points at 1\%; the two random removals changed it by $-0.98$ and $+0.38$ points (10\%) and $-0.68$ and $-0.36$ points (1\%). All changes are below one point (seed standard deviation 2--3 points), which shows no sign that the four scenes drive the gain but cannot rule out a small effect.
+
+\section{Discussion and Conclusion}
+Under the evaluated protocol (one U-Net, one masked-reconstruction objective, one unlabeled corpus, one benchmark), pretraining on unlabeled patches helped, and the choice among five families mattered little: single-run differences were at most about 0.6 points against seed spreads of 2--3 points, and the one family with a consistent sign in repeated runs at 10\% labels, mixing, was slightly lower; at 1\% labels no family differed consistently. Only three families were repeated, so no ranking of all five is established. The largest distribution shifts (mixing and combined, $W=1.27$) brought no downstream gain here.
+
+The limitations are: the pretraining seed and the labeled subset change together; no multiple-comparison correction, and wide intervals that do not establish equivalence; no 100\% label setting; fidelity measures blind to spatial artefacts such as the borders of pasted boxes; and 500-patch and 150-tile samples for fidelity and overlap. Future work: more pretraining runs for all five families, and other applications (scene classification, target detection, change detection), sensors, architectures and objectives. The augmented dataset will be made publicly available upon acceptance.
+
+\begin{thebibliography}{99}
+\bibitem{hong2024spectralgpt} D. Hong \textit{et al.}, ``SpectralGPT: Spectral remote sensing foundation model,'' \textit{IEEE Trans. Pattern Anal. Mach. Intell.}, vol.~46, no.~8, pp.~5227--5244, 2024, doi:10.1109/TPAMI.2024.3362475.
+\bibitem{wang2025hypersigma} D. Wang \textit{et al.}, ``HyperSIGMA: Hyperspectral intelligence comprehension foundation model,'' \textit{IEEE Trans. Pattern Anal. Mach. Intell.}, vol.~47, no.~8, pp.~6427--6444, 2025, doi:10.1109/TPAMI.2025.3557581.
+\bibitem{braham2025spectralearth} N.~A.~A. Braham, C.~M. Albrecht, J. Mairal, J. Chanussot, Y. Wang, and X.~X. Zhu, ``SpectralEarth: Training hyperspectral foundation models at scale,'' \textit{IEEE J. Sel. Topics Appl. Earth Observ. Remote Sens.}, vol.~18, pp.~16780--16797, 2025, doi:10.1109/JSTARS.2025.3581451.
+\bibitem{tu2024s2hm2} L. Tu, J. Li, X. Huang, J. Gong, X. Xie, and L. Wang, ``S$^2$HM$^2$: A spectral--spatial hierarchical masked modeling framework for self-supervised feature learning and classification of large-scale hyperspectral images,'' \textit{IEEE Trans. Geosci. Remote Sens.}, vol.~62, pp.~1--19, 2024, doi:10.1109/TGRS.2024.3392962.
+\bibitem{he2022mae} K. He, X. Chen, S. Xie, Y. Li, P. Doll\'ar, and R. Girshick, ``Masked autoencoders are scalable vision learners,'' in \textit{Proc. IEEE/CVF Conf. Comput. Vis. Pattern Recognit. (CVPR)}, 2022, pp.~15979--15988, doi:10.1109/CVPR52688.2022.01553.
+\bibitem{nalepa2019hsda} J. Nalepa, M. Myller, and M. Kawulok, ``Hyperspectral data augmentation,'' 2019, arXiv:1903.05580.
+\bibitem{nalepa2020ttda} J. Nalepa, M. Myller, and M. Kawulok, ``Training- and test-time data augmentation for hyperspectral image segmentation,'' \textit{IEEE Geosci. Remote Sens. Lett.}, vol.~17, no.~2, pp.~292--296, 2020, doi:10.1109/LGRS.2019.2921011.
+\bibitem{li2023updatt} J. Li, X. Li, and Y. Yan, ``Unlocking the potential of data augmentation in contrastive learning for hyperspectral image classification,'' \textit{Remote Sens.}, vol.~15, no.~12, Art.~no.~3123, 2023, doi:10.3390/rs15123123.
+\bibitem{ou2022cdscl} X. Ou, L. Liu, S. Tan, G. Zhang, W. Li, and B. Tu, ``A hyperspectral image change detection framework with self-supervised contrastive learning pretrained model,'' \textit{IEEE J. Sel. Topics Appl. Earth Observ. Remote Sens.}, vol.~15, pp.~7724--7740, 2022, doi:10.1109/JSTARS.2022.3204541.
+\bibitem{braham2024pairmining} N.~A.~A. Braham, J. Mairal, J. Chanussot, L. Mou, and X.~X. Zhu, ``Enhancing contrastive learning with positive pair mining for few-shot hyperspectral image classification,'' \textit{IEEE J. Sel. Topics Appl. Earth Observ. Remote Sens.}, vol.~17, pp.~8509--8526, 2024, doi:10.1109/JSTARS.2024.3371909.
+\bibitem{burgert2024consistency} T. Burgert and B. Demir, ``Estimating physical information consistency of channel data augmentation for remote sensing images,'' in \textit{Proc. IEEE Int. Geosci. Remote Sens. Symp. (IGARSS)}, 2024, pp.~8624--8628, doi:10.1109/IGARSS53475.2024.10642845.
+\bibitem{burgert2026rank} T. Burgert, L. Hackel, P. Rota, and B. Demir, ``Rank-based geographical regularization: Revisiting contrastive self-supervised learning for multispectral remote sensing imagery,'' in \textit{Proc. IEEE/CVF Winter Conf. Appl. Comput. Vis. (WACV)}, 2026, arXiv:2601.02289.
+\bibitem{li2022whuohs} J. Li, X. Huang, and L. Tu, ``WHU-OHS: A benchmark dataset for large-scale hyperspectral image classification,'' \textit{Int. J. Appl. Earth Observ. Geoinf.}, vol.~113, Art.~no.~103022, 2022, doi:10.1016/j.jag.2022.103022.
+\bibitem{feng2023leakage} H. Feng, Y. Wang, Z. Li, N. Zhang, Y. Zhang, and Y. Gao, ``Information leakage in deep learning-based hyperspectral image classification: A survey,'' \textit{Remote Sens.}, vol.~15, no.~15, Art.~no.~3793, 2023, doi:10.3390/rs15153793.
+\bibitem{yun2019cutmix} S. Yun, D. Han, S. Chun, S.~J. Oh, Y. Yoo, and J. Choe, ``CutMix: Regularization strategy to train strong classifiers with localizable features,'' in \textit{Proc. IEEE/CVF Int. Conf. Comput. Vis. (ICCV)}, 2019, pp.~6022--6031, doi:10.1109/ICCV.2019.00612.
+\bibitem{kruse1993sam} F.~A. Kruse \textit{et al.}, ``The spectral image processing system (SIPS)---Interactive visualization and analysis of imaging spectrometer data,'' \textit{Remote Sens. Environ.}, vol.~44, nos.~2--3, pp.~145--163, 1993, doi:10.1016/0034-4257(93)90013-N.
+\bibitem{villani2009ot} C. Villani, \textit{Optimal Transport: Old and New}. Berlin, Germany: Springer, 2009, doi:10.1007/978-3-540-71050-9.
+\bibitem{ronneberger2015unet} O. Ronneberger, P. Fischer, and T. Brox, ``U-Net: Convolutional networks for biomedical image segmentation,'' in \textit{Proc. Med. Image Comput. Comput.-Assist. Intervent. (MICCAI)}, 2015, pp.~234--241, doi:10.1007/978-3-319-24574-4\_28.
+\bibitem{he2021ohsdata} J. He, J. Li, Q. Yuan, H. Shen, and L. Zhang, ``OHS data provided by Competition in Hyperspectral Remote Sensing Image Intelligent Processing Application,'' Zenodo, 2021, doi:10.5281/zenodo.5642597.
+\bibitem{zhang2018mixup} H. Zhang, M. Cisse, Y.~N. Dauphin, and D. Lopez-Paz, ``mixup: Beyond empirical risk minimization,'' in \textit{Proc. Int. Conf. Learn. Represent. (ICLR)}, 2018, arXiv:1710.09412.
+\bibitem{chen2020simclr} T. Chen, S. Kornblith, M. Norouzi, and G. Hinton, ``A simple framework for contrastive learning of visual representations,'' in \textit{Proc. Int. Conf. Mach. Learn. (ICML)}, 2020, arXiv:2002.05709.
+\bibitem{loshchilov2019adamw} I. Loshchilov and F. Hutter, ``Decoupled weight decay regularization,'' in \textit{Proc. Int. Conf. Learn. Represent. (ICLR)}, 2019, arXiv:1711.05101.
+\bibitem{smith2019onecycle} L.~N. Smith and N. Topin, ``Super-convergence: Very fast training of neural networks using large learning rates,'' 2017, arXiv:1708.07120.
+\end{thebibliography}
+\end{document}

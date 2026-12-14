@@ -1,0 +1,13 @@
+run,fam,seed,val_miou,test_miou
+ft1p_f_none_s0,none,0,6.76,7.21
+ft1p_f_none_s1,none,1,9.77,11.26
+ft1p_f_none_s2,none,2,12.11,11.36
+ft1p_f_spectral_s0,spectral,0,7.17,7.07
+ft1p_f_spectral_s1,spectral,1,9.56,11.30
+ft1p_f_spectral_s2,spectral,2,10.91,10.47
+ft1p_f_mixing_s0,mixing,0,7.02,6.89
+ft1p_f_mixing_s1,mixing,1,9.51,11.27
+ft1p_f_mixing_s2,mixing,2,11.47,10.34
+ft1p_f_scratch_s0,scratch,0,6.20,5.88
+ft1p_f_scratch_s1,scratch,1,9.02,9.52
+ft1p_f_scratch_s2,scratch,2,9.40,9.67

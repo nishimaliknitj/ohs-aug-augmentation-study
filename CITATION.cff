@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: "If you use this code or dataset, please cite the associated letter."
+title: "Does the Augmentation Family Matter? Masked-Reconstruction Pretraining on Unlabeled Hyperspectral Satellite Imagery"
+authors:
+  - family-names: Madaan
+    given-names: Nishi
+  - family-names: Dhir
+    given-names: Renu
+  - family-names: Sharma
+    given-names: Nonita
+type: software
+repository-code: "https://github.com/<your-account>/<your-repo>"
+# doi: add after the letter is accepted
+# date-released: add at release

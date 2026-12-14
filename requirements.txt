@@ -1,0 +1,8 @@
+# Versions are not pinned here: fill them from the machine that produced the results
+# (python -c "import sys,torch,numpy,scipy,tifffile;print(sys.version.split()[0],torch.__version__,numpy.__version__,scipy.__version__,tifffile.__version__)")
+torch
+numpy
+scipy
+tifffile
+scikit-learn
+matplotlib
